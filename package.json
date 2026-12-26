@@ -1,0 +1,24 @@
+{
+  "name": "trocado",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "npm run copia && vite build",
+    "test": "node --test \"tests/*.test.js\"",
+    "copia": "cp src/core.js supabase/functions/whatsapp/core.js"
+  },
+  "dependencies": {
+    "@fontsource-variable/onest": "^6.0.0",
+    "@supabase/supabase-js": "^2",
+    "lucide-preact": "^1.96.0",
+    "preact": "^10"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.3",
+    "@preact/preset-vite": "^2",
+    "vite": "^6",
+    "vite-plugin-singlefile": "^2"
+  }
+}

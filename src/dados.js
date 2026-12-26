@@ -32,8 +32,11 @@ export async function abrir(aoMudar, aoFalhar) {
 async function carregarServidor() {
   const c = await cliente(), db = vazio();
   await Promise.all(TABELAS.map(async t => { for (let i = 0; ; i += 1000) { const l = ok(await c.from(t).select('*').order('criado_em').order('id').range(i, i + 999)); db[t].push(...l); if (l.length < 1000) break; } }));
-  return db;
+  return TABELAS.some(t => db[t].length) ? db : null;
 }
+// O que ficou salvo só neste navegador, de antes do login.
+export const deAntes = () => { const l = modo === 'servidor' && lerLocal(NOME); return l && l.movimentos?.length ? { ...vazio(), ...l } : null; };
+export const esquecerAntes = () => gravarLocal(NOME, null);
 export async function aplicar(db, ops, demo) {
   const n = { ...db };
   for (const o of ops) {
@@ -52,6 +55,19 @@ export async function aplicar(db, ops, demo) {
 }
 // Troca tudo pelo conteúdo de um backup.
 export async function substituir(antes, n) {
+  if (modo === 'servidor') {
+    // ids novos para tudo, mantendo as ligações; grava primeiro o novo e só depois apaga o antigo
+    const c = await cliente(), ids = {}, novo = id => id ? ids[id] ??= crypto.randomUUID() : null, usados = new Set(), CAMPOS = { contas: ['nome', 'saldo_inicial'], cartoes: ['nome', 'limite', 'dia_fechamento', 'dia_vencimento'], movimentos: ['tipo', 'data', 'vencimento', 'descricao', 'contraparte', 'categoria', 'subcategoria', 'valor', 'forma', 'parcelas', 'status', 'repete', 'dia_repeticao', 'observacoes', 'origem'], pagamentos: ['mes', 'valor', 'data'], orcamentos: ['categoria', 'limite'], dividas: ['credor', 'descricao', 'valor_parcela', 'total_parcelas', 'parcelas_pagas', 'juros_mes', 'dia_vencimento'], investimentos: ['nome', 'faixa', 'instituicao', 'aplicado', 'atual', 'vencimento'], metas: ['faixa', 'percentual'], regras: ['palavra', 'categoria', 'subcategoria'] };
+    const existe = (t, id) => n[t].some(x => x.id === id);
+    for (const t of ['orcamentos', 'metas', 'regras']) if (antes[t].length) ok(await c.from(t).delete().in('id', antes[t].map(x => x.id)));
+    for (const t of TABELAS) {
+      const l = n[t].filter(x => !x.exemplo && (t !== 'pagamentos' || existe('cartoes', x.cartao_id))).map(x => { const o = { id: novo(x.id) }; for (const k of CAMPOS[t]) if (x[k] !== undefined && x[k] !== null) o[k] = x[k]; if (x.criado_em) o.criado_em = x.criado_em; if (t === 'movimentos' || t === 'pagamentos') { o.conta_id = existe('contas', x.conta_id) ? novo(x.conta_id) : null; o.cartao_id = existe('cartoes', x.cartao_id) ? novo(x.cartao_id) : null; } usados.add(o.id); return o; });
+      const grupos = {}; for (const x of l) (grupos[Object.keys(x).sort()] ??= []).push(x); // o banco exige as mesmas colunas em cada envio
+      for (const g of Object.values(grupos)) for (let i = 0; i < g.length; i += 200) ok(await c.from(t).insert(g.slice(i, i + 200)));
+    }
+    for (const t of ['pagamentos', 'movimentos', 'cartoes', 'contas', 'dividas', 'investimentos']) for (let i = 0; i < antes[t].length; i += 100) ok(await c.from(t).delete().in('id', antes[t].slice(i, i + 100).map(x => x.id)));
+    return (await carregarServidor()) ?? vazio();
+  }
   if (modo === 'conta') {
     const f = []; for (const t of TABELAS) { const ids = new Set(n[t].map(x => x.id)); for (const x of n[t]) f.push(() => pasta(t).doc(x.id).set(x)); for (const x of antes[t]) if (!ids.has(x.id)) f.push(() => pasta(t).doc(x.id).delete()); }
     await Promise.all([0, 1, 2, 3].map(async () => { for (let g; (g = f.shift());) await insiste(g); }));
